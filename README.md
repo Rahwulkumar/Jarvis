@@ -15,6 +15,8 @@ existing Nimva model), then `Start.bat`. In the Jarvis window, try **Open
 Calculator**. In **Commands** mode, F8 captures the same request without using
 the clipboard. Choose **Dictation** to retain Nimva's guarded paste behavior.
 Use the tray menu to choose hold or toggle capture. No language model is loaded.
+In Commands, F8 activates the Jarvis window so Windows can authorize the later
+app focus request. Dictation keeps the original foreground text field.
 
 Run `.venv\Scripts\python.exe -X utf8 scripts\test.py` for automated checks, or
 `Build-Exe.bat` to build `dist\Jarvis\Jarvis.exe`. Keep the whole `dist\Jarvis`

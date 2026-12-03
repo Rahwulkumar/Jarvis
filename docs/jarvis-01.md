@@ -43,6 +43,12 @@ document reading and model fallback remain later tickets.
 - Windows may deny foreground activation. An accepted launch or activation call
   does not count as success. A foreground identity match is required. The
   executor never automatically repeats an uncertain action.
+- Command F8 is associated with the Jarvis panel using Windows
+  [WM_SETHOTKEY](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-sethotkey).
+  Windows activates Jarvis for that gesture before the verified app action.
+  Dictation removes the binding and keeps the original foreground text field.
+  An activation-hotkey conflict disables command voice capture with a visible
+  error; typed commands and dictation remain available.
 - One app request runs at a time; excess requests get a busy response. Cancel
   prevents dispatch where possible, suppresses stale speech and reports that
   already dispatched effects may have happened. Stop speaking does not cancel
@@ -108,6 +114,18 @@ and [Qt speech](https://doc.qt.io/qtforpython-6/PySide6/QtTextToSpeech/QTextToSp
   do not close the human speech/listening or performance gates.
 
 ## Review fixes
+
+The first human toggle-mode test on `00265ec` failed with an unverified
+foreground outcome. Inspection found one valid Calculator window, but it was not
+foreground. A native activation-hotkey probe successfully brought the Jarvis
+panel forward. The former passive F8 listener alone did not establish Windows
+foreground authority for the later app action. The command-only window hotkey
+addresses that boundary without relaxing target observation or forcing focus
+through synthetic clicks. Human acceptance must be repeated on the fix.
+The fix's full local suite passed **64 tests, zero skips**, including real ASR.
+The four native adapter tests cover binding/removal, registration failure and
+duplicate binding rejection. Two UI regressions check removal in Dictation and
+shutdown, and that a command-binding failure does not disable dictation.
 
 Separate standards and spec reviews found and reproduced stale hotkey/session
 events, a late Ready event hiding active capture, retries after failed microphone

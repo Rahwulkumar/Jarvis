@@ -11,6 +11,7 @@ from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 from vendor.nimva import app as nimva
 from jarvis import JarvisApp
+import jarvis
 from test_commands import Desktop
 
 
@@ -243,6 +244,36 @@ class AppTests(unittest.TestCase):
         self.qt.processEvents()
         self.assertFalse(self.window.busy)
         self.assertFalse(self.window.isVisible())
+
+    def test_command_activation_is_removed_for_dictation_and_shutdown(self):
+        self.window.native_activation = True
+        try:
+            with patch.object(jarvis, 'command_activation_hotkey') as configure:
+                self.window.set_purpose('command')
+                self.assertTrue(configure.call_args.args[1])
+                self.window.set_purpose('dictation')
+                self.assertFalse(configure.call_args.args[1])
+                self.window.shutdown()
+                self.assertFalse(configure.call_args.args[1])
+        finally:
+            self.window.native_activation = False
+
+    def test_activation_conflict_blocks_command_capture_but_not_dictation(self):
+        self.window.native_activation = True
+        self.window.model = object()
+        try:
+            with patch.object(jarvis, 'command_activation_hotkey', side_effect=OSError), \
+                 patch.object(nimva.App, 'begin') as begin, \
+                 patch.object(self.window, 'show_panel') as show:
+                self.window.set_purpose('command')
+                self.window.begin()
+                begin.assert_not_called()
+                self.window.set_purpose('dictation')
+                self.window.begin()
+                begin.assert_called_once()
+                show.assert_not_called()
+        finally:
+            self.window.native_activation = False
 
 
 if __name__ == '__main__':

@@ -15,6 +15,7 @@ from speech import Speech
 from vendor.nimva.app import App as NimvaApp
 from vendor.nimva.app import keyboard
 from windows_apps import WindowsDesktop
+from windows_hotkey import command_activation_hotkey
 
 
 class JarvisApp(NimvaApp):
@@ -90,6 +91,19 @@ class JarvisApp(NimvaApp):
             self.listening_allowed = bool(self.session_notifications.WTSRegisterSessionNotification(int(self.winId()), 0))
             if not self.listening_allowed:
                 self.reply.setText('Session safety notifications are unavailable. Voice capture is disabled; typed commands work.')
+        self.native_activation = sys.platform == 'win32' and QApplication.platformName() != 'offscreen'
+        self.command_activation_ready = True
+        self.configure_command_activation()
+
+    def configure_command_activation(self):
+        if not self.native_activation:
+            return
+        try:
+            command_activation_hotkey(int(self.panel.winId()), self.purpose == 'command')
+            self.command_activation_ready = True
+        except OSError:
+            self.command_activation_ready = False
+            self.reply.setText('F8 command activation is unavailable or conflicts with another app. Typed commands and dictation remain available.')
 
     def ready_text(self):
         gesture = 'Press F8 to speak' if self.mode == 'toggle' else 'Hold F8 to speak'
@@ -107,12 +121,17 @@ class JarvisApp(NimvaApp):
         if not self.listening_allowed:
             self.reply.setText(self.capture_block_reason)
             return
+        if self.purpose == 'command' and not self.command_activation_ready:
+            self.reply.setText('F8 command activation is unavailable. Use typed commands or select Dictation.')
+            return
         if self.command_running:
             self.reply.setText('An app request is still running. Cancel it or wait for the result.')
             return
         if self.model is None:
             self.reply.setText('Speech recognition is not ready. Typed commands are still available.')
             return
+        if self.purpose == 'command':
+            self.show_panel()
         super().begin()
         if self.recording:
             self.capture_target = self.router.begin(self.purpose, self.capture_target)
@@ -154,6 +173,7 @@ class JarvisApp(NimvaApp):
         self.cancel_capture()
         self.speech.stop()
         self.purpose = purpose
+        self.configure_command_activation()
         with QSignalBlocker(self.purpose_choice):
             self.purpose_choice.setCurrentIndex(0 if purpose == 'command' else 1)
         self.instructions.setText(self.ready_text() + '. Capture is limited to 60 seconds.')
@@ -287,6 +307,8 @@ class JarvisApp(NimvaApp):
         self.cancel_capture()
         self.speech.stop()
         self.listener.stop()
+        if self.native_activation:
+            command_activation_hotkey(int(self.panel.winId()), False)
         if self.session_notifications is not None:
             self.session_notifications.WTSUnRegisterSessionNotification(int(self.winId()))
 
