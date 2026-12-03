@@ -127,6 +127,22 @@ The four native adapter tests cover binding/removal, registration failure and
 duplicate binding rejection. Two UI regressions check removal in Dictation and
 shutdown, and that a command-binding failure does not disable dictation.
 
+The human retry on `0e4c9db` still failed. A native trace then found a Calculator
+background CoreWindow marked `DWM_CLOAKED_SHELL` even though `IsWindowVisible`
+returned true. Windows accepted activation of that hidden window, but no visible
+foreground outcome followed. Filtering cloaked windows selected the actual
+visible app frame, and the same traced action completed with a verified outcome.
+Discovery, dispatch revalidation and foreground observation now all require an
+uncloaked visible window. A DWM query failure stops discovery rather than being
+treated as no windows. App identity still comes from Windows, including hosted
+app child windows; titles do not establish identity. See Microsoft's
+[DWM visibility contract](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute).
+Five regressions cover the hidden background/visible frame pair, hidden-window
+activation and observation rejection, and visibility-query failure.
+The combined fix passed **69 local tests, zero skips**, including real ASR;
+the traced Windows action now completes with a verified foreground outcome.
+This automated trace still requires a fresh human voice/listening check.
+
 Separate standards and spec reviews found and reproduced stale hotkey/session
 events, a late Ready event hiding active capture, retries after failed microphone
 cleanup, and destructive clipboard setup in the opt-in smoke script. Fixes:

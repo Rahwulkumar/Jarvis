@@ -14,6 +14,9 @@ class WindowsDesktop:
     def __init__(self):
         self.user = ctypes.WinDLL('user32', use_last_error=True)
         self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.dwm = ctypes.WinDLL('dwmapi', use_last_error=True)
+        self.dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD,
+                                                  ctypes.c_void_p, wintypes.DWORD]
         self.user.GetForegroundWindow.restype = wintypes.HWND
         self.user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
         self.user.IsWindowVisible.argtypes = [wintypes.HWND]
@@ -82,19 +85,37 @@ class WindowsDesktop:
 
     def windows(self, app_id):
         matches = []
+        visibility_errors = []
         def inspect(window, _):
             if self.user.IsWindowVisible(window) and app_id in self.window_app_ids(window):
-                matches.append(window)
+                try:
+                    if self.window_is_present(window):
+                        matches.append(window)
+                except OSError as error:
+                    visibility_errors.append(error)
+                    return False
             return True
-        if not self.user.EnumWindows(self.callback_type(inspect), 0):
+        enumerated = self.user.EnumWindows(self.callback_type(inspect), 0)
+        if visibility_errors:
+            raise visibility_errors[0]
+        if not enumerated:
             raise OSError('Window discovery unavailable')
         return matches
 
+    def window_is_present(self, window):
+        if not window or not self.user.IsWindowVisible(window):
+            return False
+        cloaked = wintypes.DWORD()
+        if self.dwm.DwmGetWindowAttribute(window, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) != 0:
+            raise OSError('Window visibility unavailable')
+        return not cloaked.value
+
     def is_foreground(self, app_id):
-        return app_id in self.window_app_ids(self.user.GetForegroundWindow())
+        window = self.user.GetForegroundWindow()
+        return self.window_is_present(window) and app_id in self.window_app_ids(window)
 
     def activate(self, window, app_id):
-        if app_id not in self.window_app_ids(window):
+        if not self.window_is_present(window) or app_id not in self.window_app_ids(window):
             raise OSError('Window identity changed')
         if self.user.IsIconic(window):
             self.user.ShowWindow(window, 9)
