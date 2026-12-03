@@ -125,12 +125,14 @@ class AppTests(unittest.TestCase):
         catalog = desktop.catalog
         desktop.apps = lambda: (release.wait(3), catalog)[1]
         self.window.desktop = desktop
+        self.window.show_status('Transcribing…')
         self.window.submit('Open Calculator')
         self.window.cancel_task()
         release.set()
         self.wait_until(lambda: not self.window.command_running)
         self.assertEqual(desktop.effects, [])
         self.assertEqual(self.voice.replies, [])
+        self.assertFalse(self.window.isVisible())
 
     def test_hold_and_toggle_capture_keep_commands_out_of_clipboard(self):
         import numpy as np
@@ -230,6 +232,17 @@ class AppTests(unittest.TestCase):
             self.window.on_press(nimva.keyboard.Key.f8)
             self.qt.processEvents()
             begin.assert_called_once()
+
+    def test_cancelled_transcript_releases_transcribing_indicator(self):
+        turn = self.window.router.begin('command', 123)
+        self.window.capture_target = turn
+        self.window.busy = True
+        self.window.show_status('Transcribing…')
+        self.window.set_purpose('dictation')
+        self.window.events.paste.emit('old command', turn)
+        self.qt.processEvents()
+        self.assertFalse(self.window.busy)
+        self.assertFalse(self.window.isVisible())
 
 
 if __name__ == '__main__':

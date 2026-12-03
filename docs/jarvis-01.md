@@ -87,7 +87,7 @@ and [Qt speech](https://doc.qt.io/qtforpython-6/PySide6/QtTextToSpeech/QTextToSp
 - SAPI reached `Speaking` state in 103.2 ms and `Ready` after Stop in 21.8 ms
   on one probe. These are engine-state timings, not measured acoustic onset or
   audible stop latency. Actual listening remains pending.
-- Local full suite after review fixes: **57 tests passed, no skips** (25 Jarvis and 32 preserved
+- Local full suite after review fixes: **58 tests passed, no skips** (26 Jarvis and 32 preserved
   Nimva tests) with `TENERIFE_TEST_MODEL` set. Jarvis checks include simulated
   hold/toggle capture through the actual subclass, typed/voice execution and
   cancellation during discovery. Compile checks passed. The Windows PyInstaller
@@ -116,6 +116,7 @@ cleanup, and destructive clipboard setup in the opt-in smoke script. Fixes:
 - Version queued hotkey events. Invalidation drops older events, and a held F8
   must be released before a new press can opt into capture. Shutdown rejects
   starts. Ready and stale non-listening status cannot hide active capture.
+  A discarded final also clears its completed Transcribing indicator.
 - Disable capture until restart if microphone close fails. Bind each callback
   to its capture buffer so late audio cannot enter a later capture.
 - The smoke script compares existing clipboard MIME data without changing it,

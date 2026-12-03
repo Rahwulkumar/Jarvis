@@ -163,11 +163,14 @@ class JarvisApp(NimvaApp):
     def final_text(self, text, capture):
         if self.closing:
             return
+        was_current = capture is self.router.current
         try:
             self.router.deliver(text, capture)
         finally:
             if capture is self.capture_target and not self.recording:
                 self.busy = False
+                if not was_current:
+                    self.show_status(self.ready_text())
 
     def submit_typed(self):
         text = self.input.text()
@@ -202,6 +205,7 @@ class JarvisApp(NimvaApp):
             return
         self.command_running = False
         if self.cancelled.is_set():
+            self.show_status(self.ready_text())
             self.reply.setText('Task cancelled. An already dispatched action may have occurred.')
             return
         self.reply.setText(outcome.message)
@@ -212,6 +216,8 @@ class JarvisApp(NimvaApp):
         self.invalidate_hotkeys()
         self.cancelled.set()
         self.cancel_capture()
+        if self.listening_allowed:
+            self.show_status(self.ready_text())
         self.reply.setText('Task cancelled. An already dispatched action may have occurred.')
 
     def speech_error(self):
