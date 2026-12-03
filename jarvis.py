@@ -13,20 +13,28 @@ from commands import Outcome, run_command
 from routing import FinalTranscripts
 from speech import Speech
 from vendor.nimva.app import App as NimvaApp
+from vendor.nimva.app import keyboard
 from windows_apps import WindowsDesktop
 
 
 class JarvisApp(NimvaApp):
     command_done = Signal(int, object)
+    capture_start = Signal(int)
+    capture_stop = Signal(int)
 
     def __init__(self, settings=None, desktop=None, speech=None):
         self.purpose = 'command'
+        self.hotkey_generation = 0
         self.closing = False
         self.command_running = False
         self.task_id = 0
         self.cancelled = threading.Event()
         super().__init__(settings=settings if settings is not None else QSettings('Jarvis', 'Voice'))
         self.events.paste.disconnect(self.paste_text)
+        self.events.start.disconnect(self.hotkey_pressed)
+        self.events.stop.disconnect(self.hotkey_released)
+        self.capture_start.connect(self.handle_press)
+        self.capture_stop.connect(self.handle_release)
         self.events.paste.connect(self.final_text)
         self.router = FinalTranscripts(self.paste_text, self.submit)
         self.desktop = desktop
@@ -73,6 +81,7 @@ class JarvisApp(NimvaApp):
         self.reply.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.reply)
         self.session_notifications = None
+        self.capture_block_reason = 'Voice capture is disabled because Windows session notifications are unavailable.'
         self.listening_allowed = QApplication.platformName() == 'offscreen'
         if sys.platform == 'win32' and not self.listening_allowed:
             self.session_notifications = ctypes.WinDLL('wtsapi32', use_last_error=True)
@@ -92,9 +101,11 @@ class JarvisApp(NimvaApp):
         self.panel.activateWindow()
 
     def begin(self):
+        if self.closing:
+            return
         self.speech.stop()
         if not self.listening_allowed:
-            self.reply.setText('Voice capture is disabled because Windows session notifications are unavailable.')
+            self.reply.setText(self.capture_block_reason)
             return
         if self.command_running:
             self.reply.setText('An app request is still running. Cancel it or wait for the result.')
@@ -112,6 +123,8 @@ class JarvisApp(NimvaApp):
         super().finish()
 
     def change_mode(self, action):
+        if not self.recording and not self.busy:
+            self.invalidate_hotkeys()
         super().change_mode(action)
         self.instructions.setText(self.ready_text() + '. Capture is limited to 60 seconds.')
 
@@ -128,6 +141,8 @@ class JarvisApp(NimvaApp):
                 try:
                     self.stream.close()
                 except Exception:
+                    self.listening_allowed = False
+                    self.capture_block_reason = 'Microphone cleanup failed. Restart Jarvis before recording again.'
                     self.show_error('Microphone close failed. Restart Jarvis before recording again.')
                 self.frames = []
                 self.busy = False
@@ -135,6 +150,7 @@ class JarvisApp(NimvaApp):
     def set_purpose(self, purpose):
         if purpose not in ('command', 'dictation'):
             raise ValueError('Unknown capture purpose')
+        self.invalidate_hotkeys()
         self.cancel_capture()
         self.speech.stop()
         self.purpose = purpose
@@ -193,6 +209,7 @@ class JarvisApp(NimvaApp):
         self.speech.say(outcome.message)
 
     def cancel_task(self):
+        self.invalidate_hotkeys()
         self.cancelled.set()
         self.cancel_capture()
         self.reply.setText('Task cancelled. An already dispatched action may have occurred.')
@@ -203,8 +220,48 @@ class JarvisApp(NimvaApp):
     def invalidate_session(self):
         self.cancel_task()
         self.speech.stop()
+
+    def invalidate_hotkeys(self):
         with self.lock:
+            self.hotkey_generation += 1
+            # A held key must be released before another gesture can opt in.
+
+    def on_press(self, key):
+        if key != keyboard.Key.f8:
+            return
+        with self.lock:
+            if self.pressed or self.closing:
+                return
+            self.pressed = True
+            generation = self.hotkey_generation
+        self.capture_start.emit(generation)
+
+    def on_release(self, key):
+        if key != keyboard.Key.f8:
+            return
+        with self.lock:
+            if not self.pressed:
+                return
             self.pressed = False
+            generation = self.hotkey_generation
+        self.capture_stop.emit(generation)
+
+    def handle_press(self, generation):
+        if generation == self.hotkey_generation and not self.closing:
+            self.hotkey_pressed()
+
+    def handle_release(self, generation):
+        if generation == self.hotkey_generation and not self.closing:
+            self.hotkey_released()
+
+    def show_status(self, status):
+        if self.closing:
+            return
+        if self.recording and 'Listening' not in status:
+            return
+        if status == self.ready_text() and (self.recording or self.busy or self.command_running):
+            return
+        super().show_status(status)
 
     def nativeEvent(self, event_type, message):
         if event_type in (b'windows_generic_MSG', b'windows_dispatcher_MSG'):
@@ -219,6 +276,7 @@ class JarvisApp(NimvaApp):
         if self.closing:
             return
         self.closing = True
+        self.invalidate_hotkeys()
         self.cancelled.set()
         self.cancel_capture()
         self.speech.stop()

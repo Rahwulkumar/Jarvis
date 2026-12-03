@@ -81,12 +81,15 @@ def main():
                 token = window.router.begin('command', None)
                 window.capture_target = token
                 window.busy = True
-                qt.clipboard().setText('jarvis smoke clipboard sentinel')
+                original = qt.clipboard().mimeData()
+                before = {format: bytes(original.data(format)) for format in original.formats()} if original else {}
                 start = time.perf_counter()
                 threading.Thread(target=window.transcribe, args=([audio], 16000, False, token)).start()
                 wait(qt, lambda: bool(outcomes))
                 measurements['verified_action'] = outcomes[-1].verified
-                measurements['command_clipboard_unchanged'] = qt.clipboard().text() == 'jarvis smoke clipboard sentinel'
+                current = qt.clipboard().mimeData()
+                after = {format: bytes(current.data(format)) for format in current.formats()} if current else {}
+                measurements['command_clipboard_unchanged'] = before == after
                 wait(qt, lambda: any(state == 'Speaking' for _, state in voice_states))
                 measurements['replay_to_speaking_state_ms'] = round((next(t for t, state in voice_states if state == 'Speaking') - start) * 1000, 1)
                 wait(qt, lambda: not window.speech.speaking)

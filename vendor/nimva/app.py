@@ -225,6 +225,7 @@ class App(QWidget):
         stream = None
         try:
             self.frames = []
+            frames_for_capture = self.frames
             self.audio_overflow = False
             level_counter = [0]
             # Many Windows devices accept only their native rate, commonly 48 kHz.
@@ -236,9 +237,11 @@ class App(QWidget):
                 self.capture_rate = int(round(sd.query_devices(kind='input')['default_samplerate']))
                 sd.check_input_settings(samplerate=self.capture_rate, channels=1, dtype='float32')
             def callback(indata, _frame_count, _timing, status):
+                if frames_for_capture is not self.frames:
+                    return
                 if status.input_overflow:
                     self.audio_overflow = True
-                self.frames.append(indata.copy())
+                frames_for_capture.append(indata.copy())
                 level_counter[0]+=1
                 if level_counter[0]%4==0 and indata.size:
                     level_signal=getattr(self.events,'level',None)

@@ -165,6 +165,72 @@ class AppTests(unittest.TestCase):
         self.assertEqual(len(self.voice.replies), 2)
         self.assertEqual(self.qt.clipboard().text(), 'unchanged clipboard')
 
+    def test_queued_hotkey_cannot_restart_capture_after_invalidation_or_shutdown(self):
+        self.window.model = object()
+        for invalidate in (self.window.invalidate_session, self.window.shutdown):
+            with self.subTest(invalidate=invalidate.__name__), patch.object(nimva.App, 'begin') as begin:
+                self.window.on_release(nimva.keyboard.Key.f8)
+                self.qt.processEvents()
+                thread = threading.Thread(target=self.window.on_press, args=(nimva.keyboard.Key.f8,))
+                thread.start()
+                thread.join()
+                invalidate()
+                self.qt.processEvents()
+                begin.assert_not_called()
+
+    def test_delayed_ready_status_does_not_hide_active_microphone(self):
+        self.window.recording = True
+        self.window.show_status('Listening')
+        self.window.show_status(self.window.ready_text())
+        self.assertTrue(self.window.isVisible())
+        self.assertEqual(self.window.companion.state, 'listening')
+        self.window.recording = False
+
+    def test_failed_microphone_cleanup_disables_capture_until_restart(self):
+        self.window.recording = True
+        self.window.stream = SimpleNamespace(
+            stop=lambda: (_ for _ in ()).throw(RuntimeError('fixture failure')),
+            close=lambda: (_ for _ in ()).throw(RuntimeError('fixture failure')))
+        self.window.cancel_capture()
+        self.assertFalse(self.window.listening_allowed)
+        self.window.model = object()
+        with patch.object(nimva.App, 'begin') as begin:
+            self.window.begin()
+            begin.assert_not_called()
+
+    def test_late_audio_after_failed_close_is_discarded(self):
+        import numpy as np
+        callbacks = []
+        self.window.model = object()
+        def fail():
+            raise RuntimeError('fixture failure')
+        def stream(**kwargs):
+            callbacks.append(kwargs['callback'])
+            return SimpleNamespace(start=lambda: None, stop=fail, close=fail)
+        with patch.object(nimva.sd, 'InputStream', side_effect=stream), \
+             patch.object(nimva.sd, 'check_input_settings'), \
+             patch.object(nimva.windows_input, 'foreground_window', return_value=123):
+            self.window.begin()
+            self.window.cancel_capture()
+            callbacks[0](np.ones((512, 1), dtype=np.float32), 512, None,
+                         SimpleNamespace(input_overflow=False))
+        self.assertEqual(self.window.frames, [])
+
+    def test_held_key_repeat_cannot_rearm_after_session_loss(self):
+        self.window.model = object()
+        with patch.object(nimva.App, 'begin') as begin:
+            thread = threading.Thread(target=self.window.on_press, args=(nimva.keyboard.Key.f8,))
+            thread.start()
+            thread.join()
+            self.window.invalidate_session()
+            self.window.on_press(nimva.keyboard.Key.f8)
+            self.qt.processEvents()
+            begin.assert_not_called()
+            self.window.on_release(nimva.keyboard.Key.f8)
+            self.window.on_press(nimva.keyboard.Key.f8)
+            self.qt.processEvents()
+            begin.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main()

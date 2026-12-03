@@ -87,12 +87,44 @@ and [Qt speech](https://doc.qt.io/qtforpython-6/PySide6/QtTextToSpeech/QTextToSp
 - SAPI reached `Speaking` state in 103.2 ms and `Ready` after Stop in 21.8 ms
   on one probe. These are engine-state timings, not measured acoustic onset or
   audible stop latency. Actual listening remains pending.
-- Local full suite: **52 tests passed, no skips** (20 Jarvis and 32 preserved
+- Local full suite after review fixes: **57 tests passed, no skips** (25 Jarvis and 32 preserved
   Nimva tests) with `TENERIFE_TEST_MODEL` set. Jarvis checks include simulated
   hold/toggle capture through the actual subclass, typed/voice execution and
   cancellation during discovery. Compile checks passed. The Windows PyInstaller
   one-folder build succeeded; packaged interactive checks and CI results are
   tracked on the draft PR.
+- The rebuilt executable started with a responsive Jarvis window. Windows UI
+  Automation set its command field and a native mouse click submitted Calculator;
+  the packaged app reported its verified foreground outcome. This is packaged
+  UI/adapter evidence, separate from acoustic recognition and listening checks.
+- Controlled physical speaker-to-microphone trials used generated speech and
+  native F8 events, not injected PCM or a human speaker. Across three exploratory
+  trials, 2 of 6 command captures recognized the expected phrase and verified
+  Calculator's foreground identity; both hold and toggle succeeded in one
+  trial. The other four command captures did not recognize the expected phrase.
+  The clipboard remained unchanged in all six command captures. Actual SAPI
+  reply playback entered Speaking on the two verified outcomes. Acoustic
+  reliability and dictation fixture matching remain unresolved; these results
+  do not close the human speech/listening or performance gates.
+
+## Review fixes
+
+Separate standards and spec reviews found and reproduced stale hotkey/session
+events, a late Ready event hiding active capture, retries after failed microphone
+cleanup, and destructive clipboard setup in the opt-in smoke script. Fixes:
+
+- Version queued hotkey events. Invalidation drops older events, and a held F8
+  must be released before a new press can opt into capture. Shutdown rejects
+  starts. Ready and stale non-listening status cannot hide active capture.
+- Disable capture until restart if microphone close fails. Bind each callback
+  to its capture buffer so late audio cannot enter a later capture.
+- The smoke script compares existing clipboard MIME data without changing it,
+  and handles an empty clipboard. Physical test fixtures preserve clipboard data
+  locally and use only a dedicated scratch window.
+
+Focused tests reproduced the callback/cleanup failures before the fixes and pass
+afterward. Both internal reviewers confirmed their scoped findings resolved;
+this is not external current-head merge approval.
 
 For synthetic replay, generate a PCM16 mono WAV of “Open Calculator” locally
 and run `python -X utf8 scripts/windows_smoke.py --audio <fixture.wav>`.

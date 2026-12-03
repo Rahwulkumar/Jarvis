@@ -11,8 +11,10 @@ No model weights, user recordings or real browser data are included.
 
 Local changes to `app.py`: remove one whitespace-only line; use a package-relative `windows_input` import; accept
 an optional `settings` constructor argument so Jarvis has separate preferences.
-Capture, resampling, recognition, hold/toggle and guarded dictation paste remain
-upstream code. Jarvis's subclass consumes final text before the paste handler.
+The audio callback is bound to its capture buffer and drops audio after that
+buffer is retired, including when device cleanup fails. Resampling, recognition,
+hold/toggle and guarded dictation paste otherwise remain upstream code.
+Jarvis's subclass consumes final text before the paste handler.
 The upstream tests are preserved unmodified and run in an isolated process with
 temporary preferences and import aliases. See `scripts/test.py`.
 
