@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Jarvis Browser Connection",
+  "version": "0.1.0",
+  "minimum_chrome_version": "120",
+  "description": "Connect a selected browser profile to your local Jarvis for YouTube and TradingView.",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://*.tradingview.com/*",
+    "https://*.youtube.com/*"
+  ],
+  "incognito": "not_allowed",
+  "background": {"service_worker": "worker.js", "type": "module"},
+  "action": {"default_popup": "pair.html"}
+}

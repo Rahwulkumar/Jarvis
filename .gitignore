@@ -1,0 +1,11 @@
+.venv/
+.runtime/
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+*.log
+.env*
+*.wav
+*.hprof

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Jarvis browser connection</title>
+<style>
+  body { font: 14px system-ui; margin: 16px; width: 290px; }
+  label, input, select { display: block; margin-bottom: 8px; }
+  input { width: 100%; }
+</style>
+<label for="browser">Browser for this profile</label>
+<select id="browser"><option>Chrome</option><option>Brave</option></select>
+<label for="token">Pairing code from Jarvis</label>
+<input id="token" type="password" autocomplete="off">
+<button id="connect">Connect</button>
+<button id="disconnect">Disconnect</button>
+<p id="status" role="status"></p>
+<script src="pair.js"></script>
+</html>
