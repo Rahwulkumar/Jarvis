@@ -1,5 +1,6 @@
 """Single Jarvis process with embedded Nimva capture and local Windows actions."""
 from pathlib import Path
+import os
 import sys
 import ctypes
 from ctypes import wintypes
@@ -9,7 +10,10 @@ from PySide6.QtCore import QLockFile, QSettings, QSignalBlocker, QStandardPaths,
 from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
-from commands import Outcome, run_command
+from assistant import Assistant
+from browser_bridge import BrowserBridge
+from commands import Outcome
+from planner import LocalPlanner
 from routing import FinalTranscripts
 from speech import Speech
 from vendor.nimva.app import App as NimvaApp
@@ -23,11 +27,12 @@ class JarvisApp(NimvaApp):
     capture_start = Signal(int)
     capture_stop = Signal(int)
 
-    def __init__(self, settings=None, desktop=None, speech=None):
+    def __init__(self, settings=None, desktop=None, speech=None, browser=None, planner=None):
         self.purpose = 'command'
         self.hotkey_generation = 0
         self.closing = False
         self.command_running = False
+        self.mute_task = False
         self.task_id = 0
         self.cancelled = threading.Event()
         super().__init__(settings=settings if settings is not None else QSettings('Jarvis', 'Voice'))
@@ -39,12 +44,18 @@ class JarvisApp(NimvaApp):
         self.events.paste.connect(self.final_text)
         self.router = FinalTranscripts(self.paste_text, self.submit)
         self.desktop = desktop
+        self.browser = browser if browser is not None else BrowserBridge()
+        self.assistant = Assistant(self.browser, planner=planner)
         self.speech = speech if speech is not None else Speech(self)
         if isinstance(self.speech, Speech):
             self.speech.unavailable.connect(self.speech_error)
+            self.speech.speaking_changed.connect(self.speaking_changed)
         self.capture_limit = QTimer(self)
         self.capture_limit.setSingleShot(True)
         self.capture_limit.timeout.connect(self.finish)
+        self.progress = QTimer(self)
+        self.progress.setSingleShot(True)
+        self.progress.timeout.connect(self.report_progress)
         self.command_done.connect(self.completed)
         self.setWindowTitle('Jarvis listening indicator')
         self.tray.setToolTip('Jarvis · F8 · Commands')
@@ -64,19 +75,23 @@ class JarvisApp(NimvaApp):
         self.instructions.setWordWrap(True)
         layout.addWidget(self.instructions)
         self.input = QLineEdit()
-        self.input.setPlaceholderText('Open Calculator')
+        self.input.setPlaceholderText('Open Calculator or Open TradingView')
         self.input.setAccessibleName('Typed Jarvis command')
         self.input.setMaxLength(256)
         self.input.returnPressed.connect(self.submit_typed)
         layout.addWidget(self.input)
         controls = QHBoxLayout()
-        for label, callback in [('Send command', self.submit_typed), ('Stop speaking', self.speech.stop),
+        for label, callback in [('Send command', self.submit_typed), ('Stop speaking', self.stop_speaking),
                                 ('Cancel task', self.cancel_task), ('Quit Jarvis', self.quit_app)]:
             button = QPushButton(label)
             button.clicked.connect(callback)
             controls.addWidget(button)
         layout.addLayout(controls)
-        self.reply = QLabel('Commands open or focus an exact installed app name. No language model is loaded.')
+        for browser_name in ('Chrome', 'Brave'):
+            pair = QPushButton(f'Pair {browser_name} profile')
+            pair.clicked.connect(lambda _checked, name=browser_name: self.show_pair_code(name))
+            layout.addWidget(pair)
+        self.reply = QLabel('Open an installed app or a site in a connected browser.')
         self.reply.setTextFormat(Qt.PlainText)
         self.reply.setWordWrap(True)
         self.reply.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -108,6 +123,29 @@ class JarvisApp(NimvaApp):
     def ready_text(self):
         gesture = 'Press F8 to speak' if self.mode == 'toggle' else 'Hold F8 to speak'
         return f'{self.purpose.title()} · {gesture}'
+
+    def show_pair_code(self, browser):
+        if self.browser.server is None:
+            QMessageBox.information(self.panel, 'Browser connection', 'The local browser connection is unavailable.')
+            return
+        prompt = QMessageBox(self.panel)
+        prompt.setWindowTitle(f'Pair {browser} profile')
+        prompt.setText('Enter this session code in the Jarvis browser extension.')
+        prompt.setInformativeText(self.browser.pair_code(browser))
+        prompt.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        prompt.exec()
+
+    def report_progress(self):
+        if self.command_running and not self.cancelled.is_set():
+            message = 'I’m still checking the result.'
+            self.reply.setText(message)
+            self.show_status(message)
+            self.speech.say(message)
+
+    def stop_speaking(self):
+        self.mute_task = True
+        self.progress.stop()
+        self.speech.stop()
 
     def show_panel(self):
         self.panel.show()
@@ -205,17 +243,20 @@ class JarvisApp(NimvaApp):
             return
         self.speech.stop()
         self.command_running = True
+        self.mute_task = False
         self.task_id += 1
         task_id = self.task_id
         self.cancelled = threading.Event()
         cancelled = self.cancelled
-        self.reply.setText('Checking the installed app and its current windows…')
+        self.reply.setText('Checking your request…')
+        self.show_status('Working…')
+        self.companion.set_state('transcribing')
+        self.progress.start(1400)
         def execute():
             try:
-                desktop = self.desktop if self.desktop is not None else WindowsDesktop()
-                outcome = run_command(text, desktop, cancelled)
+                outcome = self.assistant.run(text, lambda: self.desktop if self.desktop is not None else WindowsDesktop(), cancelled)
             except Exception:
-                outcome = Outcome('failed', 'The Windows app service is unavailable.')
+                outcome = Outcome('failed', 'Jarvis could not complete that request.')
             if not self.closing:
                 self.command_done.emit(task_id, outcome)
         threading.Thread(target=execute, daemon=True).start()
@@ -224,21 +265,45 @@ class JarvisApp(NimvaApp):
         if task_id != self.task_id or self.closing:
             return
         self.command_running = False
+        self.progress.stop()
         if self.cancelled.is_set():
             self.show_status(self.ready_text())
             self.reply.setText('Task cancelled. An already dispatched action may have occurred.')
             return
         self.reply.setText(outcome.message)
         self.show_status(outcome.message)
-        self.speech.say(outcome.message)
+        if outcome.status in ('unknown', 'failed'):
+            self.companion.set_state('error')
+        if not self.mute_task:
+            self.speech.say(outcome.message)
 
     def cancel_task(self):
-        self.invalidate_hotkeys()
+        self.progress.stop()
+        self.speech.stop()
         self.cancelled.set()
+        self.assistant.clear()
+        self.invalidate_hotkeys()
         self.cancel_capture()
         if self.listening_allowed:
             self.show_status(self.ready_text())
         self.reply.setText('Task cancelled. An already dispatched action may have occurred.')
+
+    def speaking_changed(self, speaking):
+        if self.closing or self.recording:
+            return
+        if speaking:
+            self.show_status('Speaking…')
+            self.companion.set_state('speaking')
+        elif self.command_running:
+            self.show_status('Working…')
+            self.companion.set_state('transcribing')
+        else:
+            self.hide_when_idle()
+
+    def hide_when_idle(self):
+        if getattr(self, 'command_running', False) or getattr(getattr(self, 'speech', None), 'speaking', False):
+            return
+        super().hide_when_idle()
 
     def speech_error(self):
         self.reply.setText(self.reply.text() + ' Speech output is unavailable; use the visible result.')
@@ -305,7 +370,8 @@ class JarvisApp(NimvaApp):
         self.invalidate_hotkeys()
         self.cancelled.set()
         self.cancel_capture()
-        self.speech.stop()
+        self.stop_speaking()
+        self.browser.close()
         self.listener.stop()
         if self.native_activation:
             command_activation_hotkey(int(self.panel.winId()), False)
@@ -328,7 +394,14 @@ def main():
     if not instance.tryLock(0):
         QMessageBox.information(None, 'Jarvis', 'Jarvis is already running. Open it from the system tray.')
         return 1
-    window = JarvisApp()
+    model = os.environ.get('JARVIS_OLLAMA_MODEL', '').strip()
+    planner = LocalPlanner(model) if model and 'cloud' not in model.casefold() else None
+    browser = BrowserBridge()
+    try:
+        browser.start()
+    except OSError:
+        browser.close()
+    window = JarvisApp(browser=browser, planner=planner)
     window.show_panel()
     app.aboutToQuit.connect(window.shutdown)
     return app.exec()

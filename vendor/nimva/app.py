@@ -69,7 +69,7 @@ class CompanionWidget(QWidget):
         else: self.timer.stop()
         self.update()
     def set_state(self,state):
-        state=state if state in ('ready','listening','transcribing','error') else 'ready'
+        state=state if state in ('ready','listening','transcribing','speaking','error') else 'ready'
         if state!=self.state: self.state=state; self.phase=0
         if state!='listening': self.level=0.0
         self.update()
@@ -78,8 +78,8 @@ class CompanionWidget(QWidget):
     def animation_frame(self):
         if self.state=='listening': return 2 if self.choice!='capybara' and self.level>0.2 else 1
         if self.state=='error': return 1
-        sequences={'ready':(0,0,3,0), 'transcribing':(3,3,0,3)}
-        ticks={'ready':24, 'transcribing':17}
+        sequences={'ready':(0,0,3,0), 'transcribing':(3,3,0,3), 'speaking':(1,2,1,0)}
+        ticks={'ready':24, 'transcribing':17, 'speaking':3}
         return sequences[self.state][(self.phase//ticks[self.state])%4]
     def paintEvent(self,event):
         if self.choice=='none' or not self.animals.get(self.choice): return

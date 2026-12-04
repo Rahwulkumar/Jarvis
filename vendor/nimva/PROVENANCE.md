@@ -21,3 +21,5 @@ temporary preferences and import aliases. See `scripts/test.py`.
 See `docs/nimva-baseline.md` for comparison with the available local test
 archives. Which revision built the user's currently used application remains a
 human baseline confirmation. Passing fixture tests is not that confirmation.
+
+The rewrite also maps spoken Jarvis replies to a companion animation state using the existing sprite frames.
